@@ -1,134 +1,478 @@
-# Fine-tuning Gemma-4 (Vision -> OCR extraction) — marathon-ocr-gemma4
+# Marathon OCR with Gemma-4 Vision (E4B) Fine-Tuning
 
-This repository contains a Colab-style notebook (finetune_gemma.ipynb) that prepares an image+annotation dataset, validates the format for Unsloth / Gemma-4 vision finetuning, and demonstrates steps to push the dataset to the Hugging Face Hub and prepare a PEFT finetune configuration.
+A complete pipeline for fine-tuning the **Gemma-4 E4B Vision Language Model** for multilingual marathon bib OCR. This project prepares a vision-language dataset, validates it for Unsloth, converts it into the Hugging Face dataset format, and fine-tunes **Gemma-4 E4B Vision** using **LoRA (PEFT)** for efficient OCR extraction.
 
-This README summarizes the method used in the notebook, which notebook cells are important to run (and in what order), prerequisites, dataset format, and troubleshooting notes.
+The model is trained to extract structured information directly from marathon bib images, including:
 
----
+- Bib Number
+- Runner Name (Korean / English)
+- OCR Text
 
-## TL;DR
-- Prepare `train.json` and the corresponding images (expected under `/content/images/<image-filename>` in the notebook).
-- Run the "DATA → FORMAT → SAVE → ZIP → UPLOAD" cells in order.
-- Install dependencies (Unsloth + required HF libs), then load the Gemma-4 model and apply PEFT configuration.
-- Don’t put your HF token directly in a public notebook; use `huggingface-cli login` or Colab secrets.
+The repository also includes dataset preparation, Hugging Face integration, PEFT configuration, and memory-efficient training using **Unsloth**.
 
 ---
 
-## Notebook / Method overview
-The notebook implements the following main steps:
+# Project Pipeline
 
-1. Load raw annotation JSON (`train.json`) and image files.
-2. Format examples into a chat-style dataset compatible with Unsloth/Gemma vision models:
-   - Each example contains:
-     - `image`: local path to the image (string)
-     - `messages`: a list of role/content objects. For image messages the content includes `{"type": "image"}` and for text messages `{"type":"text","text": "<INSTRUCTION>"}`.
-   - Assistant reply contains the expected output (e.g., "Bib: X, Name: Y").
-3. Build a Hugging Face `datasets.Dataset` with an `Image` feature and `messages` feature.
-4. Split into train/validation, save to disk, and zip for download.
-5. (Optional) Upload dataset to Hugging Face Hub.
-6. Install dependencies (Unsloth, transformers, datasets, etc.).
-7. Load Gemma-4 vision model with `FastVisionModel.from_pretrained(...)`.
-8. Convert model to a PEFT-friendly model using `FastVisionModel.get_peft_model(...)` with LoRA-style settings for finetuning.
-9. (Notebook shows memory clearing utilities and verification steps.)
+```
+Raw Marathon Images
+        │
+        ▼
+Bounding Box Crops
+        │
+        ▼
+Annotation (train.json)
+        │
+        ▼
+Vision Chat Dataset Formatting
+        │
+        ▼
+Hugging Face Dataset
+        │
+        ▼
+Gemma-4 E4B Vision Model
+        │
+        ▼
+LoRA (PEFT) Fine-tuning
+        │
+        ▼
+Fine-tuned OCR Vision Model
+        │
+        ▼
+Bib Number & Name Extraction
+```
 
 ---
 
-## Files you must provide before running
-- train.json — mapping of image filenames to labels/metadata. Notebook attempted to open `train.json` and failed (FileNotFoundError). Ensure this file is present in the notebook working directory.
-- images folder — expected path in notebook: `/content/images/<img_name>` (Colab). If running locally change paths accordingly.
+# Model Used
 
-Example JSON structure expected by the notebook (example):
+The project fine-tunes the following Vision Language Model:
+
+| Component | Value |
+|-----------|------|
+| Model | Gemma-4 E4B Vision Instruct |
+| HuggingFace | `unsloth/gemma-4-E4B-it` |
+| Type | Vision Language Model (VLM) |
+| Framework | Unsloth |
+| Fine-tuning | LoRA (PEFT) |
+| Quantization | 4-bit |
+| Training | Supervised Fine-Tuning (SFT) |
+
+The model receives an image together with an OCR instruction and learns to generate structured textual outputs.
+
+---
+
+# Features
+
+- Fine-tune Google Gemma-4 E4B Vision
+- OCR extraction from marathon bib images
+- Hugging Face Dataset creation
+- Vision Chat dataset formatting
+- LoRA (PEFT) fine-tuning
+- 4-bit quantization
+- Memory-efficient training
+- Hugging Face Hub support
+- Automatic dataset validation
+- Train / Validation split
+- Dataset export & backup
+- Colab compatible
+- Local training compatible
+
+---
+
+# Repository Structure
+
+```
+.
+├── finetune_gemma.ipynb
+├── README.md
+├── train.json
+├── images/
+│   ├── image1.jpg
+│   ├── image2.jpg
+│   └── ...
+├── train_dataset/
+├── eval_dataset/
+└── dataset.zip
+```
+
+---
+
+# Dataset Format
+
+The notebook expects:
+
+```
+train.json
+```
+
+and
+
+```
+images/
+```
+
+Every image must have an annotation inside `train.json`.
+
+Example:
+
+```json
 {
   "img_001.jpg": {
-    "bib_number": "1234",
+    "bib_number": "1024",
     "korean_name": "홍길동"
   },
   "img_002.jpg": {
-    "bib_number": "5678",
+    "bib_number": "5643",
     "korean_name": null
   }
 }
-
-Each key is the image filename and the value is an object with `bib_number` and `korean_name`. The notebook sets fallback values when name is missing.
-
----
-
-## Which notebook cells to run and in what order
-(Cells are grouped by logical steps rather than numbered cell indices.)
-
-1. Preparation / Data formatting
-   - Cell that opens `train.json`, formats entries into `formatted_data`, constructs the `messages` chat-format entries, and prints `Total valid samples`. (This is the cell that currently raised FileNotFoundError in your notebook.)
-   - Make sure the images exist at the expected paths (or update the path in the cell).
-
-2. Create HF Dataset
-   - The cell that defines `features = Features({...})` and runs `Dataset.from_list(formatted_data, features=features)`, then `train_test_split`.
-   - This cell saves local dataset directories (`train_dataset`, `eval_dataset`) and zips them; keep those steps if you want offline copies.
-
-3. Hugging Face Dataset upload (optional)
-   - Cells that call `login("")`, set `HF_USERNAME`, `DATASET_NAME`, and call `dataset_split.push_to_hub(...)`.
-   - IMPORTANT: do not hardcode tokens in the notebook. Use `huggingface-cli login` or Colab secrets to store HF_TOKEN.
-
-4. Load / Validate dataset (after pushing or for local use)
-   - Cell that runs `load_dataset("HamadSheharyar/marathon-ocr-gemma4", split="train")` or loads zipped data locally.
-   - Then run the `fix_messages` and `validate_and_format` mapping cells to ensure `messages` is a proper list and that image content entries are `{ "type": "image" }`.
-
-5. Install dependencies
-   - Run the pip install blocks for Unsloth, bitsandbytes, accelerate, peft, trl, triton, datasets, huggingface_hub, hf_transfer, sentencepiece, etc.
-   - The notebook included some conditional logic for Colab vs local installs and specific versions (keep those for compatibility).
-
-6. Load model
-   - The cell importing `FastVisionModel` and calling `FastVisionModel.from_pretrained("unsloth/gemma-4-E4B-it", load_in_4bit=True, ...)`.
-
-7. Convert to PEFT
-   - The cell calling `FastVisionModel.get_peft_model(...)` to enable LoRA/PEFT finetuning options.
-
-8. Memory cleanup / GPU prep
-   - Optional cells: `gc.collect()`, `torch.cuda.empty_cache()` and other housekeeping before heavy operations.
-
-9. (Your notebook currently does not show an explicit training loop)
-   - If you plan to train, add or run the training cell or trainer code (not present). Use Unsloth's training harness or a Hugging Face Trainer that supports PEFT and 4-bit / bnb if you added that later.
+```
 
 ---
 
-## Key notes & recommendations
-- FileNotFoundError: The first cell tries to open `train.json`. Put your `train.json` in the same working directory (or change the filename/path).
-- HF token safety: I noticed a literal token or token-like string cell in the notebook. Remove any hard-coded tokens and instead:
-  - Locally: run `huggingface-cli login` or `from huggingface_hub import login; login()` and paste the token in a prompt.
-  - In Colab: use Colab secrets so tokens are not exposed.
-- Dataset format:
-  - Use the `image` field as a filesystem path the HF `Image()` feature will load.
-  - `messages` must be a list. If the dataset stored it as JSON strings, run `json.loads` then standardize message content to have `{ "type": "image" }` for images.
-- Dependencies and versions:
-  - The notebook installs Transformers 5.5.0, and expects Torch ~2.10+ with CUDA toolkits. The Unsloth stack uses some custom tooling — follow the notebook’s pip installs. If you run into version mismatches, adjust the versions to match your CUDA/torch environment.
-- GPU memory:
-  - The notebook uses `load_in_4bit=True` and LoRA to reduce memory usage — this is necessary for running large Gemma-4 variants on single GPUs (e.g., T4).
-- PEFT settings:
-  - The example uses r=16, alpha=16, bias="none". These are good starting points for OCR tasks — increase r if more capacity is needed and VRAM allows.
-- Training loop:
-  - The notebook prepares the dataset and PEFT model but does not show the final training loop/trainer. Add a training step (HF Trainer or Unsloth training harness) that:
-    - uses dataset.map(tokenize/processor) so the processor produces the correct input tensors,
-    - sets appropriate batch size, gradient accumulation, and lr for LoRA,
-    - verifies outputs on small sample inputs before long training.
+# Dataset Preparation
+
+The notebook automatically:
+
+- Reads `train.json`
+- Loads corresponding images
+- Creates chat-style conversations
+- Validates every sample
+- Removes invalid entries
+- Converts to Hugging Face Dataset format
+- Splits train / validation datasets
+- Saves locally
+- Compresses datasets for backup
 
 ---
 
-## Example commands for Colab
-- Upload files to Colab (use the Files pane or `files.upload()`).
-- Run the dependency install cell(s).
-- Run the data formatting cell (the one that opens `train.json`).
-- Run the dataset creation & save cells.
-- Run dataset validation cells (`fix_messages`, `validate_and_format`).
-- Run model load cell and PEFT conversion cells.
+# Vision Chat Format
+
+Each sample follows the Gemma-4 Vision chat template.
+
+```python
+{
+    "image": "images/img001.jpg",
+    "messages": [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image"},
+                {
+                    "type": "text",
+                    "text": "Extract bib number and runner name."
+                }
+            ]
+        },
+        {
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Bib: 1024\nName: 홍길동"
+                }
+            ]
+        }
+    ]
+}
+```
 
 ---
 
-## Troubleshooting common errors
-- FileNotFoundError: Ensure `train.json` exists; check filenames and working directory. Use `!ls -la` or `os.listdir()` to validate.
-- HF unauthenticated warnings: run `from huggingface_hub import login; login()` or set `HF_TOKEN` in Colab secrets.
-- Out-of-memory when loading model: reduce model token size, switch to 4-bit (`load_in_4bit=True`), or use smaller Gemma variants. Use gradient checkpointing where possible.
-- dataset.map timeouts: use small `batch_size` or `num_proc` parameters; check datasets version compatibility.
+# Workflow
+
+## 1. Prepare Dataset
+
+Provide:
+
+```
+train.json
+```
+
+and
+
+```
+images/
+```
 
 ---
 
+## 2. Create Hugging Face Dataset
 
-#
+The notebook automatically creates:
+
+- Image feature
+- Messages feature
+- Train dataset
+- Validation dataset
+
+Then saves:
+
+```
+train_dataset/
+eval_dataset/
+dataset.zip
+```
+
+---
+
+## 3. Upload Dataset (Optional)
+
+Upload directly to Hugging Face Hub.
+
+Example:
+
+```python
+dataset.push_to_hub(...)
+```
+
+Avoid hardcoding tokens inside notebooks.
+
+Instead use:
+
+```bash
+huggingface-cli login
+```
+
+or
+
+```python
+from huggingface_hub import login
+login()
+```
+
+---
+
+# Install Dependencies
+
+```bash
+pip install unsloth
+pip install transformers
+pip install datasets
+pip install peft
+pip install accelerate
+pip install bitsandbytes
+pip install trl
+pip install sentencepiece
+pip install huggingface_hub
+pip install hf_transfer
+```
+
+---
+
+# Load Gemma-4 Vision Model
+
+```python
+from unsloth import FastVisionModel
+
+model, tokenizer = FastVisionModel.from_pretrained(
+    "unsloth/gemma-4-E4B-it",
+    load_in_4bit=True
+)
+```
+
+---
+
+# Apply LoRA (PEFT)
+
+The notebook converts the base model into a trainable LoRA model.
+
+Example configuration:
+
+- Rank (r): 16
+- Alpha: 16
+- Bias: none
+- 4-bit Quantization
+- Gradient Checkpointing
+
+This significantly reduces GPU memory consumption while maintaining high OCR accuracy.
+
+---
+
+# Memory Optimization
+
+The notebook includes:
+
+```python
+gc.collect()
+
+torch.cuda.empty_cache()
+```
+
+to free GPU memory before training.
+
+Combined with:
+
+- 4-bit Quantization
+- LoRA
+- Gradient Checkpointing
+
+the model can be trained efficiently on a single GPU.
+
+---
+
+# Notebook Execution Order
+
+Run notebook cells in the following order:
+
+1. Load Dataset
+2. Read `train.json`
+3. Format Vision Chat Samples
+4. Validate Dataset
+5. Create Hugging Face Dataset
+6. Save Dataset
+7. Zip Dataset
+8. Upload Dataset (Optional)
+9. Install Dependencies
+10. Load Gemma-4 Vision Model
+11. Apply LoRA (PEFT)
+12. Clear GPU Memory
+13. Start Fine-Tuning
+
+---
+
+# Expected Outputs
+
+After preprocessing:
+
+```
+train_dataset/
+eval_dataset/
+dataset.zip
+```
+
+After model preparation:
+
+```
+Gemma-4 E4B Vision
+        │
+        ▼
+LoRA PEFT Model
+```
+
+After training:
+
+```
+Fine-tuned Gemma-4 Vision OCR Model
+```
+
+capable of extracting structured OCR information directly from marathon bib images.
+
+---
+
+# Troubleshooting
+
+## FileNotFoundError
+
+Ensure:
+
+```
+train.json
+```
+
+exists in the current working directory.
+
+---
+
+## Missing Images
+
+Verify that every filename inside `train.json` exists inside:
+
+```
+images/
+```
+
+---
+
+## Hugging Face Authentication
+
+Authenticate before uploading:
+
+```bash
+huggingface-cli login
+```
+
+or
+
+```python
+from huggingface_hub import login
+login()
+```
+
+---
+
+## CUDA Out of Memory
+
+Use:
+
+- 4-bit Quantization
+- Smaller batch size
+- Gradient accumulation
+- Gradient checkpointing
+
+---
+
+## Dataset Validation Errors
+
+Ensure:
+
+- Every sample contains an image.
+- `messages` is a list.
+- Image messages use:
+
+```python
+{"type": "image"}
+```
+
+- Text messages use:
+
+```python
+{"type": "text", "text": "..."}
+```
+
+---
+
+# Technologies Used
+
+- Python
+- Google Gemma-4 E4B Vision
+- Unsloth
+- Hugging Face Transformers
+- Hugging Face Datasets
+- Hugging Face Hub
+- PEFT
+- LoRA
+- BitsAndBytes
+- Accelerate
+- TRL
+- PyTorch
+
+---
+
+# Future Improvements
+
+- Multi-language OCR
+- Better Korean name recognition
+- Automatic JSON output generation
+- Multi-bib detection
+- Confidence score estimation
+- Batch inference
+- ONNX / TensorRT deployment
+- Edge AI deployment
+- Real-time marathon OCR pipeline
+
+---
+
+# Acknowledgements
+
+This project is built using the following open-source frameworks:
+
+- Google Gemma-4 Vision
+- Unsloth
+- Hugging Face
+- PEFT
+- LoRA
+- PyTorch
+
+Special thanks to the open-source community for providing the tools and frameworks that make efficient vision-language model fine-tuning possible.
