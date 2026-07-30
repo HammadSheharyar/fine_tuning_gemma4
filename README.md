@@ -130,13 +130,5 @@ Each key is the image filename and the value is an object with `bib_number` and 
 
 ---
 
-## Next steps I can take for you
-- Commit this README.md to the repository (I can open a PR or commit directly if you want).
-- Add a minimal training cell example (trainer loop) to the notebook using PEFT and Unsloth interfaces.
-- Validate or transform your real `train.json` into the expected format if you provide it or allow me to edit it.
 
----
-
-## Contact / Credits
-Authored by: your notebook (finetune_gemma.ipynb)
-If you'd like me to commit this README into the repo, say “Please add README.md to the repo” and I will create the file for you.
+#
